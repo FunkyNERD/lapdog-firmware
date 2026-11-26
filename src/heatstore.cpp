@@ -69,10 +69,32 @@ static void storeMain(void *p)
     vTaskDelete(nullptr);
 }
 
+// A website sync can't rely on the per-call task above: with Wi-Fi and TLS up there is no
+// internal RAM left to start one, every store call fails, and the heats never leave the
+// board. So a sync reserves a long-lived worker first (reserve(), before the radio comes
+// up) that serves the calls until release().
+static TaskHandle_t reserved = nullptr;
+static volatile Call *reservedCall = nullptr;
+static volatile bool reservedQuit = false;
+
+static void reservedMain(void *)
+{
+    while (true)
+    {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        if (reservedQuit) break;
+        Call *c = const_cast<Call *>(reservedCall);
+        c->fn(c->arg);
+        xTaskNotifyGive(c->caller);
+    }
+    vTaskDelete(nullptr);
+}
+
 // Runs f on its own internal-stack task and waits. False (f not run) if there's no memory for one.
 template <typename F> static bool onStore(F f)
 {
-    if (storeTask && xTaskGetCurrentTaskHandle() == storeTask)
+    TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    if ((storeTask && me == storeTask) || (reserved && me == reserved))
     {
         f();
         return true;
@@ -80,13 +102,57 @@ template <typename F> static bool onStore(F f)
     if (!callLock) callLock = xSemaphoreCreateMutex();
     if (!callLock) return false;
     xSemaphoreTake(callLock, portMAX_DELAY);
-    Call c = {[](void *a) { (*static_cast<F *>(a))(); }, &f, xTaskGetCurrentTaskHandle()};
-    bool started = xTaskCreate(storeMain, "store", 5120, &c, 3, nullptr) == pdPASS;
-    if (started) ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    else ESP_LOGW(TAG, "no memory for the store task");
-    storeTask = nullptr;
+    Call c = {[](void *a) { (*static_cast<F *>(a))(); }, &f, me};
+    bool started;
+    if (reserved)
+    {
+        reservedCall = &c;
+        xTaskNotifyGive(reserved);
+        started = true;
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    }
+    else
+    {
+        started = xTaskCreate(storeMain, "store", 5120, &c, 3, nullptr) == pdPASS;
+        if (started) ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        else ESP_LOGW(TAG, "no memory for the store task");
+        storeTask = nullptr;
+    }
     xSemaphoreGive(callLock);
     return started;
+}
+
+bool heatstore::reserve()
+{
+    if (!callLock) callLock = xSemaphoreCreateMutex();
+    if (!callLock) return false;
+    xSemaphoreTake(callLock, portMAX_DELAY);
+    bool ok = reserved != nullptr;
+    if (!ok)
+    {
+        reservedQuit = false;
+        ok = xTaskCreate(reservedMain, "store", 5120, nullptr, 3, &reserved) == pdPASS;
+        if (!ok)
+        {
+            reserved = nullptr;
+            ESP_LOGW(TAG, "no memory to reserve the store task");
+        }
+    }
+    xSemaphoreGive(callLock);
+    return ok;
+}
+
+void heatstore::release()
+{
+    if (!callLock) return;
+    xSemaphoreTake(callLock, portMAX_DELAY);
+    if (reserved)
+    {
+        reservedQuit = true;
+        xTaskNotifyGive(reserved);
+        reserved = nullptr;
+    }
+    xSemaphoreGive(callLock);
 }
 
 // --- Files ----------------------------------------------------------------------------------
@@ -477,6 +543,8 @@ void heatstore::printInfo()
 
 bool heatstore::begin() { return false; }
 bool heatstore::ready() { return false; }
+bool heatstore::reserve() { return false; }
+void heatstore::release() {}
 void heatstore::printInfo() {}
 bool heatstore::save(const heatlog::Heat &) { return false; }
 int heatstore::pending(Pending *, int) { return 0; }

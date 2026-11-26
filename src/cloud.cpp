@@ -38,7 +38,9 @@ using namespace cloud;
 static const char *NVS_NS = "cloud";
 static constexpr int CONNECT_TIMEOUT_MS = 15000;
 static constexpr int HTTP_TIMEOUT_MS = 15000;
-static constexpr size_t BODY_MAX = 4096; // responses and race uploads both fit
+// Responses and race uploads both fit. A full heat (200 laps) is ~12 KB of JSON; 4 KB
+// silently dropped any heat past ~65 laps. All of these buffers are in PSRAM.
+static constexpr size_t BODY_MAX = 16384;
 static constexpr int MAX_PENDING = 64;   // heats per sync; the next sync sends the rest
 
 // --- State ------------------------------------------------------------------------------
@@ -526,6 +528,11 @@ static bool uploadHeats(const Counters &server)
     heatstore::Pending *list = work->list;
     int n = heatstore::pending(list, MAX_PENDING);
     pendingN = heatstore::pendingCount();
+    if (!n && pendingN > 0)
+    {
+        setStatus("CAN'T READ THE SAVED HEATS - TRY AGAIN");
+        return false;
+    }
     if (!n)
     {
         setStatus("SYNCED - NOTHING NEW TO UPLOAD");
@@ -561,17 +568,28 @@ static bool uploadHeats(const Counters &server)
 
     heatlog::Heat &h = work->heat;
     char *body = work->body;
-    int sent = 0;
+    int sent = 0, skipped = 0;
     for (int i = 0; i < n; i++)
     {
         setProgress((uint16_t)i, (uint16_t)n);
         setStatus("UPLOADING HEAT %d OF %d...", i + 1, n);
-        if (list[i].raceNo < 0 || !heatstore::load(list[i].id, h)) continue;
+        // A heat that can't be numbered, read or encoded stays waiting: say so, never "uploaded 0".
+        if (list[i].raceNo < 0 || !heatstore::load(list[i].id, h))
+        {
+            ESP_LOGW(TAG, "heat file %lu: %s", (unsigned long)list[i].id, list[i].raceNo < 0 ? "no race number" : "unreadable");
+            skipped++;
+            continue;
+        }
         // A heat armed before the clock was set this boot can still be dated now.
         int64_t at = h.startedAt;
         int64_t now = clockNow();
         if (!at && now && h.bootId == bootId) at = now - (int64_t)(millis() - h.upMs) / 1000;
-        if (!heatlog::uploadJson(h, at, body, BODY_MAX)) continue;
+        if (!heatlog::uploadJson(h, at, body, BODY_MAX))
+        {
+            ESP_LOGW(TAG, "heat file %lu: too big to encode", (unsigned long)list[i].id);
+            skipped++;
+            continue;
+        }
         char path[40];
         snprintf(path, sizeof(path), "/api/v1/races/%ld", (long)list[i].raceNo);
         Response r = request("PUT", path, body);
@@ -588,6 +606,11 @@ static bool uploadHeats(const Counters &server)
     }
     setProgress((uint16_t)n, (uint16_t)n);
     pendingN = heatstore::pendingCount();
+    if (skipped)
+    {
+        setStatus("UPLOADED %d, %d SKIPPED - SEE THE CONSOLE LOG", sent, skipped);
+        return false;
+    }
     if (pendingN > 0) setStatus("UPLOADED %d HEAT%s - SYNC AGAIN FOR THE REST", sent, sent == 1 ? "" : "S");
     else setStatus("UPLOADED %d HEAT%s", sent, sent == 1 ? "" : "S");
     return true;
@@ -693,6 +716,8 @@ static void task(void *)
         if (job == JOB_NONE) continue;
         wanted = JOB_NONE;
         bool ok = false;
+        // Before the radio takes the internal RAM: the heat store needs a task of its own.
+        bool reserved = heatstore::ready() && (job == JOB_SYNC || job == JOB_PAIR) && heatstore::reserve();
         if (borrowRadio())
         {
             switch (job)
@@ -706,6 +731,7 @@ static void task(void *)
             }
             returnRadio();
         }
+        if (reserved) heatstore::release();
         Lock l;
         jobStatus.running = false;
         jobStatus.ok = ok;

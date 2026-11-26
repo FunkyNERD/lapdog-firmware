@@ -25,6 +25,11 @@ namespace heatstore
 
 bool begin(); // mounts the flash volume (formatting it the first time)
 bool ready();
+// Holds a store worker (5 KB of internal RAM) for the length of a website sync. Call it
+// before the radio is up - once Wi-Fi and TLS have the internal heap there is no room to
+// start one, and every store call would fail. release() gives it back.
+bool reserve();
+void release();
 void printInfo(); // flash use, heats waiting and sent, as S: lines (the console's "store")
 
 // Saves a finished heat (uploadable ones only). False if the flash is full or failed.
