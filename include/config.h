@@ -122,6 +122,8 @@ constexpr uint8_t ESPNOW_CHANNEL = 1;        // 2.4 GHz only - never 5 GHz (over
 // Website sync (touch timer, cloud.h): the LapDog website's device API.
 constexpr const char *WEBSITE_URL = "https://lapdog.funkynerd.com";
 constexpr uint32_t ESPNOW_FRAME_GAP_MS = 8;  // between OSD frames, as elrs-race-test sends them
+constexpr int ESPNOW_SEND_TRIES = 4;            // esp_now_send attempts per frame (it fails when the driver queue is busy)
+constexpr uint32_t ESPNOW_RETRY_MS = 10;       // wait between those attempts
 // A burst's frames go out one after another. The ones the app acts on (LAP, ARMED,
 // DISARMED, RACE, IGNORED, HEARTBEAT) get most of the airtime; the OSD text (TEXT)
 // gets a short slot each. At a 20 ms interval that's ~7 adverts of each key frame and

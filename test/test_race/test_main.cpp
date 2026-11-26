@@ -67,8 +67,12 @@ void test_format()
     TEST_ASSERT_EQUAL_STRING("07.62", b);
     cmrcTime(62310, b, sizeof(b));
     TEST_ASSERT_EQUAL_STRING("1:02.31", b);
-    lapResultText(2, 17620, 35240, b, sizeof(b));
-    TEST_ASSERT_EQUAL_STRING("x L2:17.62 | T35.24 w", b);
+    cmrcTimeMin(7620, b, sizeof(b));
+    TEST_ASSERT_EQUAL_STRING("0:07.62", b);
+    lapResultText(17620, 35240, b, sizeof(b));
+    TEST_ASSERT_EQUAL_STRING("x L0:17.62 | T0:35.24 w", b);
+    lapResultText(65120, 100000, b, sizeof(b));
+    TEST_ASSERT_EQUAL_STRING("x L1:05.12 | T1:40.00 w", b);
     lapLineText(3, b, sizeof(b));
     TEST_ASSERT_EQUAL_STRING("P1 | L3", b);
 }
@@ -144,7 +148,7 @@ void test_practice_first_pass_starts_lap_1()
 
     s.pass(15630);
     TEST_ASSERT_EQUAL_STRING("3:P1 | L2", r.osdRows[3].c_str());
-    TEST_ASSERT_EQUAL_STRING("15:x L1:14.63 | T14.63 w", r.osdRows[4].c_str());
+    TEST_ASSERT_EQUAL_STRING("15:x L0:14.63 | T0:14.63 w", r.osdRows[4].c_str());
     s.pass(30000);
     laps = r.of(lapframe::LAP);
     TEST_ASSERT_EQUAL(3, laps.size());
@@ -153,12 +157,12 @@ void test_practice_first_pass_starts_lap_1()
     TEST_ASSERT_EQUAL(lapframe::LAP_BEST, laps[1].flags);
     TEST_ASSERT_EQUAL_UINT32(14370, laps[2].ms);
     TEST_ASSERT_EQUAL(lapframe::LAP_BEST, laps[2].flags);
-    TEST_ASSERT_EQUAL_STRING("15:x L2:14.37 | T29.00 w", r.osdRows.back().c_str());
+    TEST_ASSERT_EQUAL_STRING("15:x L0:14.37 | T0:29.00 w", r.osdRows.back().c_str());
 
     s.pass(45000); // slower: no BEST
     laps = r.of(lapframe::LAP);
     TEST_ASSERT_EQUAL(0, laps[3].flags);
-    TEST_ASSERT_EQUAL_STRING("15:x L3:15.00 | T44.00 w", r.osdRows.back().c_str());
+    TEST_ASSERT_EQUAL_STRING("15:x L0:15.00 | T0:44.00 w", r.osdRows.back().c_str());
     TEST_ASSERT_EQUAL(3, s.lapsDone());
     TEST_ASSERT_EQUAL_UINT32(14370, s.bestMs());
 }
@@ -171,7 +175,7 @@ void test_best_is_app_only()
     s.arm(setup(PRACTICE), 0);
     s.pass(0);
     s.pass(14630);
-    TEST_ASSERT_EQUAL_STRING("15:x L1:14.63 | T14.63 w", r.osdRows.back().c_str());
+    TEST_ASSERT_EQUAL_STRING("15:x L0:14.63 | T0:14.63 w", r.osdRows.back().c_str());
     TEST_ASSERT_EQUAL(lapframe::LAP_BEST, r.of(lapframe::LAP).back().flags);
 }
 
@@ -286,7 +290,7 @@ void test_race_lap_limit_finishes()
     TEST_ASSERT_TRUE(laps.back().flags & lapframe::LAP_FINAL);
     // Lap 2's result, then the finish: lap row cleared, FINISHED, place and total from GO.
     size_t k = r.osdRows.size();
-    TEST_ASSERT_EQUAL_STRING("15:x L2:14.69 | T29.32 w", r.osdRows[k - 5].c_str());
+    TEST_ASSERT_EQUAL_STRING("15:x L0:14.69 | T0:29.32 w", r.osdRows[k - 5].c_str());
     TEST_ASSERT_EQUAL_STRING("3:", r.osdRows[k - 4].c_str());
     TEST_ASSERT_EQUAL_STRING("5:w FINISHED! x", r.osdRows[k - 3].c_str());
     TEST_ASSERT_EQUAL_STRING("6:P1", r.osdRows[k - 2].c_str());

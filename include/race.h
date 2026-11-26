@@ -22,7 +22,7 @@
 //   row 3   position & lap        "P1 | L3"   (the lap now being flown; cleared after 3 s)
 //   row 5   status                "w ARM NOW x" / "w GO! x" / "w FINISHED! x"
 //   row 6-7 race result           "P1" / "T1:02.31"   (total from GO)
-//   row 15  lap time & total      "x L2:17.62 | T35.24 w"   (total from the start pass)
+//   row 15  lap time & total      "x L0:17.62 | T0:35.24 w" (minutes first; total from the start pass)
 // Times are CMRC's: hundredths, minutes only once there are any. On the HDZero
 // font the lone lower-case 'w' and 'x' draw as decorative glyphs. GO, the lap
 // line, lap results and FINISHED are cleared again after a while (tick(),
@@ -150,13 +150,21 @@ inline void cmrcTime(uint32_t ms, char *out, size_t len)
     else snprintf(out, len, "%02lu.%02lu", cs / 100, cs % 100);
 }
 
-// Row 15: "x L2:17.62 | T35.24 w" - lap 2's time, and the total since the start pass.
-inline void lapResultText(uint8_t lap, uint32_t lapMs, uint32_t totalMs, char *out, size_t len)
+// CMRC's lap result times always lead with the minutes - "0:14.63", "1:02.31".
+inline void cmrcTimeMin(uint32_t ms, char *out, size_t len)
+{
+    unsigned long cs = ms / 10;
+    snprintf(out, len, "%lu:%02lu.%02lu", cs / 6000, cs / 100 % 60, cs % 100);
+}
+
+// Row 15: "x L0:17.62 | T0:35.24 w" - the lap's time (the digit after L is minutes, not a lap
+// number) and the total since the start pass, as CMRC sends them.
+inline void lapResultText(uint32_t lapMs, uint32_t totalMs, char *out, size_t len)
 {
     char l[16], t[16];
-    cmrcTime(lapMs, l, sizeof(l));
-    cmrcTime(totalMs, t, sizeof(t));
-    snprintf(out, len, "x L%u:%s | T%s w", lap, l, t);
+    cmrcTimeMin(lapMs, l, sizeof(l));
+    cmrcTimeMin(totalMs, t, sizeof(t));
+    snprintf(out, len, "x L%s | T%s w", l, t);
 }
 
 // Row 3: "P1 | L3" (lap 3 is being flown).
@@ -493,7 +501,7 @@ private:
             // The finishing lap's row 3 is cleared by finish() instead.
             if (!final) lapLine((uint8_t)(lapsDone_ + 1), passMs);
             char text[40];
-            lapResultText(lapsDone_, ms, passMs - startPassMs_, text, sizeof(text));
+            lapResultText(ms, passMs - startPassMs_, text, sizeof(text));
             row(ROW_LAP_RESULT, text);
             schedule(clearLapResultAt_, passMs + LAP_RESULT_UPTIME_MS);
         }

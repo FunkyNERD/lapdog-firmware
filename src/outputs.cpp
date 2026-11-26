@@ -111,7 +111,18 @@ static void wifiRetune()
 static void espnowSend(const uint8_t *frame, size_t n)
 {
     if (!n) return;
-    if (esp_now_send(activeUid, frame, n) != ESP_OK) ESP_LOGW(TAG, "esp-now send failed");
+    // esp_now_send only queues the frame; it fails outright (NO_MEM etc.) when
+    // the driver is busy - e.g. right after wifiRetune() - and a dropped OSD
+    // frame leaves the goggles with a half-drawn burst. Retry a few times.
+    esp_err_t err = ESP_FAIL;
+    for (int attempt = 0; attempt < cfg::ESPNOW_SEND_TRIES; attempt++)
+    {
+        err = esp_now_send(activeUid, frame, n);
+        if (err == ESP_OK) break;
+        ESP_LOGW(TAG, "esp-now send failed (%s), try %d/%d", esp_err_to_name(err), attempt + 1, cfg::ESPNOW_SEND_TRIES);
+        vTaskDelay(pdMS_TO_TICKS(cfg::ESPNOW_RETRY_MS));
+    }
+    if (err != ESP_OK) ESP_LOGE(TAG, "esp-now frame dropped (%s)", esp_err_to_name(err));
     // Spaced like elrs-race-test: the backpack drops frames that arrive too close together.
     vTaskDelay(pdMS_TO_TICKS(cfg::ESPNOW_FRAME_GAP_MS));
 }
