@@ -794,12 +794,26 @@ static void refreshLive()
 
 // --- Settings grid ------------------------------------------------------------------------
 
-static constexpr int TILES = 7;
+static constexpr int TILES = 8;
 
 static struct
 {
     lv_obj_t *value[TILES], *info;
 } grid;
+
+// Auto-off isn't a page: its tile steps through the choices on each tap.
+static void refreshSettings();
+static const uint8_t AUTO_OFF_STEPS[] = {0, 5, 10, 30};
+
+static void cycleAutoOff(lv_event_t *)
+{
+    uint8_t now = settings::autoOffMin();
+    size_t i = 0;
+    while (i < sizeof(AUTO_OFF_STEPS) && AUTO_OFF_STEPS[i] != now) i++;
+    settings::setAutoOffMin(AUTO_OFF_STEPS[(i + 1) % sizeof(AUTO_OFF_STEPS)]);
+    save();
+    refreshSettings();
+}
 
 // A scrolling list of tiles, three to a row: it fits three rows as it is, and takes more
 // tiles by scrolling (a finger drag, with momentum) rather than by running out of screen.
@@ -818,7 +832,7 @@ static void buildSettings()
         {LV_SYMBOL_WIFI, "Channel", S_CHANNEL},           {LV_SYMBOL_EYE_OPEN, "Sensitivity", S_SENSITIVITY},
         {LV_SYMBOL_WARNING, "False reads", S_FALSE_READS}, {LV_SYMBOL_BLUETOOTH, "Radio output", S_RADIO},
         {LV_SYMBOL_EDIT, "Race messages", S_MESSAGES},    {LV_SYMBOL_LOOP, "Race defaults", S_RACE},
-        {LV_SYMBOL_UPLOAD, "Website sync", S_SYNC},
+        {LV_SYMBOL_UPLOAD, "Website sync", S_SYNC},       {LV_SYMBOL_POWER, "Auto-off", S_COUNT},
     };
     lv_obj_t *list = lv_obj_create(s);
     lv_obj_remove_style_all(list);
@@ -832,7 +846,8 @@ static void buildSettings()
     for (int i = 0; i < TILES; i++)
     {
         int x = 16 + (i % 3) * 152, y = 4 + (i / 3) * 86;
-        lv_obj_t *t = button(list, x, y, 144, 78, col::SURFACE, col::LINE, 14, goTo, (void *)(intptr_t)tiles[i].to);
+        lv_obj_t *t = button(list, x, y, 144, 78, col::SURFACE, col::LINE, 14, tiles[i].to == S_COUNT ? cycleAutoOff : goTo,
+                             (void *)(intptr_t)tiles[i].to);
         lv_obj_t *ic = panel(t, 10, 10, 30, 30, col::SELECTED, 0, 9);
         lv_obj_remove_flag(ic, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_center(text(ic, &lv_font_montserrat_16, col::ACCENT, tiles[i].icon));
@@ -876,6 +891,8 @@ static void refreshSettings()
     else if (!cloud::storeReady()) lv_label_set_text(grid.value[6], "No storage");
     else if (waiting > 0) lv_label_set_text_fmt(grid.value[6], "%d heat%s waiting", waiting, waiting == 1 ? "" : "s");
     else lv_label_set_text(grid.value[6], "Up to date");
+    if (uint8_t m = settings::autoOffMin()) lv_label_set_text_fmt(grid.value[7], "After %u min idle", m);
+    else lv_label_set_text(grid.value[7], "Never");
     // The battery has no tile: it's only a reading, here beside the firmware version.
     power::State pw = power::state();
     char bat[40];
@@ -2104,6 +2121,30 @@ static void show(Screen s)
     lv_screen_load(screens[s]);
 }
 
+// Auto-off: left on the main screen with no touch for the chosen time, the screen goes
+// dark and the AXP2101 cuts power. If something keeps the board up (USB power), it stays
+// dark until the next touch.
+static void autoOff()
+{
+    static bool dark = false;
+    uint32_t idleMs = lv_display_get_inactive_time(nullptr);
+    if (dark)
+    {
+        if (idleMs < 1000) // touched
+        {
+            board::backlight(100);
+            dark = false;
+        }
+        return;
+    }
+    uint8_t minutes = settings::autoOffMin();
+    if (!minutes || current != S_IDLE || app::armed()) return;
+    if (idleMs < (uint32_t)minutes * 60000u) return;
+    dark = true;
+    board::backlight(0);
+    power::shutdown();
+}
+
 static void tick(lv_timer_t *)
 {
     if (splash::active()) return; // it loads the first screen itself
@@ -2113,6 +2154,7 @@ static void tick(lv_timer_t *)
         lastPower = millis();
         power::poll();
     }
+    autoOff();
     bool armed = app::armed();
     if (armed && current != S_LIVE) show(S_LIVE);
     else if (!armed && current == S_LIVE) show(S_IDLE);

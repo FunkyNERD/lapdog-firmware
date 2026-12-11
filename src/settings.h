@@ -21,4 +21,9 @@ uint16_t nextHeat();
 void setNextHeat(uint16_t heat); // persisted immediately
 void setNextHeatUnsaved(uint16_t heat); // persisted by the next save()
 
+// Touch timer: minutes sitting idle on the main screen before it switches itself off
+// (0 = never). Kept apart from the settings blob; persisted by the next save().
+uint8_t autoOffMin();
+void setAutoOffMin(uint8_t minutes);
+
 } // namespace settings

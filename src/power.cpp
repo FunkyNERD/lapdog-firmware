@@ -10,6 +10,7 @@
 // AXP2101 registers (datasheet; Waveshare's example reads the same through XPowersLib).
 static constexpr uint8_t REG_STATUS1 = 0x00;      // bit 5 VBUS good, bit 3 battery present
 static constexpr uint8_t REG_STATUS2 = 0x01;      // bits 6:5 battery current direction (01 charging), bits 2:0 charger state
+static constexpr uint8_t REG_COMMON_CONFIG = 0x10; // bit 0 soft power-off
 static constexpr uint8_t REG_GAUGE_CTRL = 0x18;   // bit 3 fuel gauge enable
 static constexpr uint8_t REG_ADC_ENABLE = 0x30;   // bit 0 battery voltage, bit 2 VBUS voltage
 static constexpr uint8_t REG_BATT_VOLTAGE = 0x34; // high 6 bits, then low 8: mV
@@ -61,6 +62,13 @@ void power::poll()
 
 power::State power::state() { return current; }
 
+void power::shutdown()
+{
+    uint8_t v;
+    if (!read1(REG_COMMON_CONFIG, v)) return;
+    board::pmuWrite(REG_COMMON_CONFIG, v | 0x01); // bit 0: soft power-off
+}
+
 void power::printInfo()
 {
     State s = current;
@@ -79,5 +87,6 @@ void power::begin() {}
 void power::poll() {}
 power::State power::state() { return {false, false, false, false, -1, 0, 0}; }
 void power::printInfo() {}
+void power::shutdown() {}
 
 #endif // LAPDOG_TOUCH

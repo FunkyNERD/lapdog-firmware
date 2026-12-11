@@ -25,6 +25,9 @@ void begin();
 // Reads the chip. Cheap (a few I2C transfers); every 5 s is plenty.
 void poll();
 State state();
+// Soft power-off through the chip. Returns if it didn't take (USB power can keep the
+// board up), so the caller needs a fallback.
+void shutdown();
 // The console's "power": the readings, as S: lines.
 void printInfo();
 
