@@ -2,6 +2,8 @@
 
 > Sits by the gate. Barks on every lap.
 
+Product page: [funkynerd.com/products/lapdog](https://funkynerd.com/products/lapdog)
+
 LapDog timer firmware for **ESP32-C5** boards (a mini dev board, or the Waveshare 3.5" touch board): listens on a 5.8 GHz video channel with ESP-SDR, detects the RSSI peak as the drone passes the gate, and reports laps and race messages over USB plus **either** BLE **or** ESP-NOW (VRxC_ELRS OSD on HDZero goggles and LapDog LCD). Design notes are in the project-level `CLAUDE.md`.
 
 **Status: bring-up.** Practice and race sessions, heat numbering, settings, USB, ESP-NOW and the NimBLE advert burst work (tested on the C3). The C5 receive path is ported from ESP-SDR (`src/esp_sdr/`) and captures on the Waveshare touch board (a steady -52 dBFS floor with nothing transmitting, ~150 snapshots a second while armed, clean after every BLE burst); it hasn't seen a quad yet. `sim` still adds synthetic passes on any board.
